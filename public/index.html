@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quarter Tap Games · Account</title>
+<style>
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0f2a;color:#e8ecff;font-family:system-ui,sans-serif}
+main{width:min(92vw,380px);background:#161c44;border:2px solid #3b4aa8;border-radius:12px;padding:24px;box-sizing:border-box}
+h1{font-size:20px;margin:0 0 4px}
+.tag{margin:0 0 16px;color:#aab3e6;font-size:14px}
+.tabs{display:flex;gap:8px;margin-bottom:12px}
+.tabs button{flex:1;padding:8px;border:0;border-radius:6px;background:#222a63;color:#cfd6ff;cursor:pointer}
+.tabs button.on{background:#ffcf3a;color:#101440;font-weight:700}
+label{display:block;margin:10px 0;font-size:13px;color:#cfd6ff}
+input{display:block;width:100%;box-sizing:border-box;margin-top:4px;padding:10px;border-radius:6px;border:1px solid #3b4aa8;background:#0e1333;color:#fff;font-size:15px}
+button.go{width:100%;margin-top:12px;padding:12px;border:0;border-radius:8px;background:#ffcf3a;color:#101440;font-weight:700;font-size:15px;cursor:pointer}
+button.go:disabled{opacity:.6}
+.msg{min-height:1.4em;margin:12px 0 0;font-size:14px;text-align:center}
+.ok{color:#8ee6a6}.bad{color:#ff9a8f}
+.hint{font-size:12px;color:#8e98cc;margin:8px 0 0}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title">Quarter Tap Games</h1>
+  <p class="tag" id="tag">One account for every game.</p>
+  <div class="tabs" id="tabs">
+    <button type="button" class="on" data-tab="login">LOG IN</button>
+    <button type="button" data-tab="signup">SIGN UP</button>
+  </div>
+  <form id="f">
+    <label>USERNAME<input id="u" autocomplete="username" maxlength="20" required></label>
+    <label id="lEm" hidden>EMAIL<input id="em" type="email" autocomplete="email" maxlength="120"></label>
+    <label>PASSWORD<input id="p" type="password" autocomplete="current-password" maxlength="128" required></label>
+    <label id="lP2" hidden>CONFIRM PASSWORD<input id="p2" type="password" autocomplete="new-password" maxlength="128"></label>
+    <button class="go" id="go" type="submit">LOG IN</button>
+    <p class="hint" id="hint">Username: 3–20 letters, numbers, _ or -. Password: 6+ characters.</p>
+  </form>
+  <div id="signed" hidden>
+    <button class="go" id="continue" type="button">CONTINUE</button>
+    <button class="go" id="logout" type="button" style="background:#222a63;color:#cfd6ff">LOG OUT</button>
+  </div>
+  <p class="msg" id="msg" role="alert"></p>
+</main>
+<script>
+(()=>{
+const $=id=>document.getElementById(id);
+const q=new URLSearchParams(location.search);
+const ret=q.get('return')||'';
+const RET_OK=[/^https:\/\/(www\.)?pixelmoonshot\.com\//,/^http:\/\/localhost:8788\//];
+const retOk=RET_OK.some(r=>r.test(ret));
+const TOK='qtg_token';
+let tab='login';
+const say=(t,ok)=>{$('msg').className='msg '+(ok?'ok':'bad');$('msg').textContent=t};
+const api=async(op,body)=>{const r=await fetch('/api/'+op,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body||{})});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Something went wrong. Try again.');return d};
+function sendBack(tok){ // hand the player back to the game with their token
+ const sep=ret.includes('#')?'?':'#';
+ location.href=ret+sep+'qtg='+encodeURIComponent(tok);
+}
+function showForm(){$('f').hidden=false;$('tabs').hidden=false;$('signed').hidden=true}
+function showSigned(user){$('f').hidden=true;$('tabs').hidden=true;$('signed').hidden=false;say('Logged in as '+user.username,true);
+ $('title').textContent='Welcome, '+user.username;$('tag').textContent=user.hasEmail?'Your account is set up.':'Add an email to your account to reset a forgotten password.';
+ if(ret&&retOk)$('continue').hidden=false;else $('continue').hidden=true;
+ if(!user.hasEmail)addEmailPrompt();}
+function addEmailPrompt(){ /* shown on the signed-in screen: add an email */
+ if($('addEm'))return;
+ const box=document.createElement('form');box.id='addEm';
+ box.innerHTML='<label>EMAIL<input id="aem" type="email" maxlength="120"></label><button class="go" type="submit">SEND CONFIRM LINK</button>';
+ box.onsubmit=async e=>{e.preventDefault();try{const d=await api('add-email',{token:localStorage.getItem(TOK),email:$('aem').value});say('Check '+d.email+' and tap the link to confirm it.',true)}catch(err){say(err.message,false)}};
+ $('signed').before(box);
+}
+// Confirmation link from the email
+if(q.get('verify')){
+ $('f').hidden=true;$('tabs').hidden=true;$('title').textContent='Confirming…';
+ api('verify',{token:q.get('verify')}).then(d=>{
+   if(d.token){localStorage.setItem(TOK,d.token);}
+   if(d.token&&ret&&retOk){sendBack(d.token);return}
+   showSigned(d.user);
+ }).catch(err=>{$('title').textContent='Could not confirm';say(err.message,false);$('f').hidden=true});
+} else {
+ const saved=localStorage.getItem(TOK);
+ if(saved){api('me',{token:saved}).then(d=>{
+   if(ret&&retOk){sendBack(saved);return}
+   showSigned(d.user)}).catch(()=>{localStorage.removeItem(TOK);showForm()})}
+ else showForm();
+}
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;
+ document.querySelectorAll('[data-tab]').forEach(x=>x.classList.toggle('on',x===b));
+ const su=tab==='signup';$('lEm').hidden=!su;$('lP2').hidden=!su;$('go').textContent=su?'SIGN UP':'LOG IN';
+ $('p').autocomplete=su?'new-password':'current-password';say('',true)});
+$('f').onsubmit=async e=>{e.preventDefault();$('go').disabled=true;say('',true);
+ try{
+  if(tab==='signup'){
+   const d=await api('signup',{username:$('u').value,email:$('em').value,password:$('p').value,password2:$('p2').value});
+   say('Almost there! We emailed a link to '+d.email+'. Open it to finish creating your account.',true);
+  } else {
+   const d=await api('login',{username:$('u').value,password:$('p').value});
+   localStorage.setItem(TOK,d.token);
+   if(ret&&retOk)sendBack(d.token);else showSigned(d.user);
+  }
+ }catch(err){say(err.message,false)}
+ $('go').disabled=false};
+$('continue').onclick=()=>sendBack(localStorage.getItem(TOK));
+$('logout').onclick=async()=>{const t=localStorage.getItem(TOK);localStorage.removeItem(TOK);if(t)api('logout',{token:t}).catch(()=>{});location.href=location.pathname};
+})();
+</script>
+</body>
+</html>
